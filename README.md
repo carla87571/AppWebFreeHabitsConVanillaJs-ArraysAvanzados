@@ -49,4 +49,8 @@ Este proyecto está bajo la Licencia MIT.
 
 ---
 
+## 📚 Notas de Estudio
+
+- [notas.md](notas.md) — Mapa de métodos de arrays en JavaScript: cuáles mutan el array original y cuáles no.
+
 Made with ♥ in Medellín, Colombia

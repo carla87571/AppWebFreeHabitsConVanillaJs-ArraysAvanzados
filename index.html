@@ -81,6 +81,8 @@
           <div class="section-header">
             <h2>Tablero mensual</h2>
             <button class="btn-primary" id="openRegisterModal">Registrar</button>
+            <button class="btn-primary" id="exportHabits">Exportar</button>
+            <button class="btn-primary" id="filterModalBtn">Filtrar</button>
           </div>
 
           <div class="habits-table" id="habitsTable">
@@ -117,7 +119,7 @@
       <div class="modal-content">
         <div class="modal-header">
           <h3>Crear Hábito</h3>
-          <button class="close-modal" data-modal="createHabitModal">&times;</button>
+          <button class="close-modal" type="button" data-modal="createHabitModal">&times;</button>
         </div>
         <div class="modal-body">
           <div class="form-group">
@@ -134,8 +136,8 @@
           <p class="info-text">Máximo 5 hábitos</p>
         </div>
         <div class="modal-footer">
-          <button class="btn-secondary" data-modal="createHabitModal">Cancelar</button>
-          <button class="btn-primary" id="createHabitBtn">Crear</button>
+          <button class="btn-secondary" type="button" data-modal="createHabitModal">Cancelar</button>
+          <button class="btn-primary" type="button" id="createHabitBtn">Crear</button>
         </div>
       </div>
     </div>
@@ -159,11 +161,55 @@
           </div>
         </div>
         <div class="modal-footer">
-          <button class="btn-secondary" data-modal="registerModal">Cancelar</button>
-          <button class="btn-primary" id="checkInBtn">Registrar</button>
+          <button class="btn-secondary" type="button" data-modal="registerModal">Cancelar</button>
+          <button class="btn-primary" type="button" id="checkInBtn">Registrar</button>
         </div>
       </div>
     </div>
+
+
+-- <! -- Modal de filtro -->  
+    <div id="filterModal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>Filtrar Hábitos</h3>
+          <button class="close-modal" data-modal="filterModal">&times;</button>
+        </div>
+        <div class="modal-body">
+          <form id="filterForm">
+            <div class="form-group">
+              <label for="filterFrequency">Filtrar por frecuencia</label>
+              <select id="filterFrequency" name="filterFrequency">
+                <option value="all">Todas</option>
+                <option value="daily">Diaria</option>
+                <option value="weekly">Semanal</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="filterStreakStatus">Filtrar por estado de racha</label>
+              <select id="filterStreakStatus" name="filterStreakStatus">
+                <option value="all">Todas</option>
+                <option value="active">Activa</option>
+                <option value="inactive">Inactiva</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="filterMinStreak">Racha mínima (días)</label>
+              <input type="number" id="filterMinStreak" name="filterMinStreak" min="0" value="0" />
+            </div>
+            <div class="form-group">
+              <label for="filterSearch">Buscar hábito</label>
+              <input type="text" id="filterSearch" name="filterSearch" placeholder="Nombre del hábito..." />
+            </div>
+            <div class="modal-footer">
+              <button class="btn-secondary" type="button" data-modal="filterModal">Cancelar</button>
+              <button class="btn-primary" type="submit" id="applyFilterBtn">Aplicar Filtro</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
 
     <div id="messageBox" class="message-box hidden"></div>
 

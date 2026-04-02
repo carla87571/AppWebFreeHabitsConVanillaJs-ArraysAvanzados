@@ -228,6 +228,37 @@ const STREAK_CALCULATORS = {
   monthly: new MonthlyStreakCalculator(),
 };
 
+class FilterState {
+  #filters = {
+    frequency: 'all',
+    streakStatus: 'all',
+    minStreak: 0,
+    search: '',   
+  };
+
+  #observers = [];
+
+  get filters() {
+    return { ...this.#filters };
+  }
+
+  setFilter(key, value) {
+    this.#filters[key] = value;
+  }
+
+  setFilters(newFilters) {
+    this.#filters = { ...this.#filters, ...newFilters };
+    this.#notify();
+  }
+  
+  subscribe(observer) {
+    this.#observers.push(observer);
+  }
+  #notify() {
+    this.#observers.forEach((observer) => observer(this.filters));
+  }
+}
+
 class Habit {
   #name;
   #frequency;
@@ -235,12 +266,15 @@ class Habit {
   #tracker;
   #createdAt;
 
-  constructor(name, frequency) {
-    this.#id = Habit.createId();
+  constructor(name, frequency, _restore = null) {
+    this.#id = _restore ? _restore.id : Habit.createId();
     this.name = name;
     this.frequency = frequency;
-    this.#createdAt = new Date().toISOString();
+    this.#createdAt = _restore ? _restore.createdAt : new Date().toISOString();
     this.#tracker = new LogTracker();
+    if (_restore?.logs) {
+      _restore.logs.forEach((date) => this.#tracker.addLog(date));
+    }
   }
 
   get name() {
@@ -359,6 +393,28 @@ class Habit {
     return calculator.calculate(this, this.getLogs(), today);
   }
 
+  toJSON() {
+    return {
+      type: 'Habit',
+      id: this.#id,
+      name: this.#name,
+      frequency: this.#frequency,
+      createdAt: this.#createdAt,
+      logs: this.getLogs(),
+    };
+  }
+
+  static fromJSON(data) {
+    if (data.type === 'TimedHabit') {
+      return TimedHabit.fromJSON(data);
+    }
+    return new Habit(data.name, data.frequency, {
+      id: data.id,
+      createdAt: data.createdAt,
+      logs: data.logs,
+    });
+  }
+
   static createId() {
     return Date.now() + Math.floor(Math.random() * 1000);
   }
@@ -379,8 +435,8 @@ class Habit {
 class TimedHabit extends Habit {
   #targetMinutes;
 
-  constructor(name, frequency, targetMinutes) {
-    super(name, frequency);
+  constructor(name, frequency, targetMinutes, _restore = null) {
+    super(name, frequency, _restore);
     this.targetMinutes = targetMinutes;
   }
 
@@ -411,6 +467,26 @@ class TimedHabit extends Habit {
     return `📌 ${this.name} (${this.frequency}) ⏱️ ${this.#targetMinutes} min${streakEmoji}`;
   }
 
+  toJSON() {
+    return {
+      type: 'TimedHabit',
+      id: this.id,
+      name: this.name,
+      frequency: this.frequency,
+      createdAt: this.createdAt,
+      targetMinutes: this.#targetMinutes,
+      logs: this.getLogs(),
+    };
+  }
+
+  static fromJSON(data) {
+    return new TimedHabit(data.name, data.frequency, data.targetMinutes, {
+      id: data.id,
+      createdAt: data.createdAt,
+      logs: data.logs,
+    });
+  }
+
   static daily(name, targetMinutes) {
     return new TimedHabit(name, 'daily', targetMinutes);
   }
@@ -424,7 +500,18 @@ class TimedHabit extends Habit {
   }
 }
 
-class InMemoryHabitRepository {
+// Contrato base: define la interfaz que todo repositorio debe cumplir.
+// Principio Open/Closed: HabitService está cerrado a modificación y abierto
+// a extensión. Cambiar de fuente de datos solo requiere una nueva clase aquí.
+class HabitRepository {
+  save(habit)    { throw new Error('save() not implemented'); }
+  getById(id)    { throw new Error('getById() not implemented'); }
+  list()         { throw new Error('list() not implemented'); }
+  delete(id)     { throw new Error('delete() not implemented'); }
+}
+
+// Implementación en memoria pura (útil para tests o entornos sin navegador).
+class InMemoryHabitRepository extends HabitRepository {
   #habits = [];
 
   save(habit) {
@@ -454,11 +541,81 @@ class InMemoryHabitRepository {
   }
 }
 
+// Implementación con localStorage: persiste los datos entre recargas.
+// Para cambiar a InMemoryHabitRepository basta con cambiar la línea:
+//   const habitRepository = new LocalStorageHabitRepository();
+// a:
+//   const habitRepository = new InMemoryHabitRepository();
+// HabitService no necesita ningún cambio.
+class LocalStorageHabitRepository extends HabitRepository {
+  static STORAGE_KEY = 'habits_data';
+  #habits = [];
+
+  constructor() {
+    super();
+    this.#load();
+  }
+
+  #load() {
+    try {
+      const stored = localStorage.getItem(LocalStorageHabitRepository.STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        this.#habits = parsed.map((data) => Habit.fromJSON(data));
+      }
+    } catch {
+      this.#habits = [];
+    }
+  }
+
+  #persist() {
+    try {
+      localStorage.setItem(
+        LocalStorageHabitRepository.STORAGE_KEY,
+        JSON.stringify(this.#habits.map((h) => h.toJSON())),
+      );
+    } catch {
+      // localStorage no disponible o lleno
+    }
+  }
+
+  save(habit) {
+    const index = this.#habits.findIndex((h) => h.id === habit.id);
+    if (index !== -1) {
+      this.#habits[index] = habit;
+    } else {
+      this.#habits.push(habit);
+    }
+    this.#persist();
+  }
+
+  getById(id) {
+    return this.#habits.find((h) => h.id === id) || null;
+  }
+
+  list() {
+    return [...this.#habits];
+  }
+
+  delete(id) {
+    const index = this.#habits.findIndex((h) => h.id === id);
+    if (index !== -1) {
+      this.#habits.splice(index, 1);
+      this.#persist();
+      return true;
+    }
+    return false;
+  }
+}
+
 class HabitService {
   #repository;
+  #filterState;
 
-  constructor(repository) {
+  constructor(repository, filterState) {
     this.#repository = repository;
+    this.#filterState = filterState;
+    this.#filterState.subscribe(this.filteredHabits.bind(this));
   }
 
   createHabit(name, frequency) {
@@ -478,11 +635,31 @@ class HabitService {
       throw new DomainError('Hábito no encontrado', ERROR_CODES.HABIT_NOT_FOUND);
     }
 
-    return habit.registerCheckIn(date);
+    const result = habit.registerCheckIn(date);
+    this.#repository.save(habit);
+    return result;
+  }
+
+  removeCheckIn(habitId, date) {
+    const habit = this.#repository.getById(habitId);
+    if (habit) {
+      habit.removeCheckIn(date);
+      this.#repository.save(habit);
+    }
   }
 
   listHabits() {
     return this.#repository.list();
+  }
+
+  listFilteredHabits() {
+    const habits = this.#repository.list();
+    return this.#applyFilters(habits, this.#filterState.filters);
+  }
+
+  #applyFilters(habits, filters) {
+  // Aquí iría la lógica para filtrar los hábitos según los criterios en filters
+    return habits;
   }
 
   getHabitById(habitId) {
@@ -492,10 +669,22 @@ class HabitService {
   deleteHabit(habitId) {
     return this.#repository.delete(habitId);
   }
+  getFilterState() {
+    return this.#filterState;
+  }
+
+   
 }
 
-const habitRepository = new InMemoryHabitRepository();
-const habitService = new HabitService(habitRepository);
+const filterState = new FilterState();
+const habitRepository = new LocalStorageHabitRepository();
+const habitService = new HabitService(habitRepository, filterState);
+
+filterState.subscribe((filters) => {
+  console.log('Filtros actualizados:', filters);
+  renderHabits();
+  renderDashboardStats();
+});
 
 function addHabit(name, frequency) {
   const currentHabits = habitService.listHabits();
@@ -628,7 +817,7 @@ function renderStreaks() {
 }
 
 function renderHabits() {
-  const habits = habitService.listHabits();
+  const habits = habitService.listFilteredHabits();
   const habitsTable = document.getElementById('habitsTable');
   const habitSelect = document.getElementById('habitSelect');
   const createHabitBtn = document.getElementById('openCreateModal');
@@ -689,6 +878,48 @@ function renderHabits() {
   renderStreaks();
 }
 
+function getDashboardStats() {
+  const habits = habitService.listFilteredHabits();
+
+  const initValue = {
+    totalHabits: 0,
+    totalCheckIns: 0,
+    totalStreak: 0,
+    maxStreak: 0,
+    activeHabits: 0,
+  };
+
+  return habits.reduce((acc, habit) => {
+    const logs = habit.getLogs();
+    const streak = habit.calculateStreak();
+    const isActive = streak > 0;
+
+    return {
+      ...acc,
+      totalHabits: acc.totalHabits + 1,
+      totalCheckIns: acc.totalCheckIns + logs.length,
+      totalStreak: acc.totalStreak + streak,
+      maxStreak: Math.max(acc.maxStreak, streak), // Aquí se compara el streak actual con el máximo registrado hasta ahora
+      activeHabits: acc.activeHabits + (isActive ? 1 : 0),
+
+    };
+  }, initValue);
+}
+
+function getCurrentWeekDays() {
+  const dates = [];
+  const today = new Date();
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  const currentDay = today.getDate();
+  
+  for (let day = 1; day <= currentDay; day++) {
+    const date = new Date(year, month, day);
+    dates.push(date.toISOString().split('T')[0]);
+  }
+  return dates;
+}
+
 function getCurrentMonthDays() {
   const dates = [];
   const today = new Date();
@@ -728,10 +959,7 @@ function attachCheckboxListeners() {
 }
 
 function removeLog(habitId, date) {
-  const habit = habitService.getHabitById(habitId);
-  if (habit) {
-    habit.removeCheckIn(date);
-  }
+  habitService.removeCheckIn(habitId, date);
 }
 
 function updateDateTime() {
@@ -794,6 +1022,70 @@ function setupModalListeners() {
     }
     openModal('registerModal');
   });
+
+  function exportHabitsToCSV() {
+    console.log('Exportando hábitos a CSV...');
+    const habits = habitService.listHabits();
+// Suponiendo un array de hábitos con métodos de POO
+// name, frequency y getBlocks() existen en cada hábito
+    const rows = habits
+    .map((habit) => {
+      return {
+        name: habit.name,
+        frequency: habit.frequency,
+        count: habit.getLogs().length,
+      }
+    })
+    // A CSV: "nombre,frecuencia,count"
+    // Texto final separado por saltos de línea
+    .map(row => `${row.name},${row.frequency},${row.count}`).join('\n');
+    const blob = new Blob([rows], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'habits.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
+  };
+
+  document.getElementById('exportHabits').addEventListener('click', () => {
+    exportHabitsToCSV();
+  });
+
+  document.getElementById('filterModalBtn').addEventListener('click', () => {
+    openModal('filterModal');
+  });
+
+  //Paso 1: Busca en el DOM el elemento con id filterForm (el <form> del modal) y le agrega un listener que escucha el evento submit (cuando el usuario hace clic en "Aplicar Filtro").
+  document.getElementById('filterForm').addEventListener('submit', (e) => {
+    //Paso 2: Cancela el comportamiento por defecto del formulario. Sin esto, la página se recargaría al hacer submit (comportamiento nativo del browser)
+    e.preventDefault();  
+    //Paso 3: Crea un objeto FormData a partir del formulario (e.target es el <form> que disparó el evento). FormData captura automáticamente todos los campos que tengan atributo name.   
+    const form = new FormData(e.target);
+    const values = Object.fromEntries(form.entries());
+    console.log('Datos del formulario:', values);
+    filterState.setFilters(values);
+     closeModal('filterModal');
+    });
+
+    /*
+    Usuario hace clic en "Aplicar Filtro"
+        ↓
+Se dispara el evento submit del <form id="filterForm">
+        ↓
+e.preventDefault() evita recarga de página
+        ↓
+FormData captura filterFrequency y filterDate
+        ↓
+Object.fromEntries() los convierte en objeto { key: value }
+        ↓
+[aquí iría filtrar los hábitos con esos valores]
+        ↓
+closeModal('filterModal') cierra el modal
+    */
+
 
   document.querySelectorAll('.close-modal').forEach((btn) => {
     btn.addEventListener('click', function () {
@@ -868,6 +1160,7 @@ function initApp() {
 
   renderHabits();
   renderQuote();
+  renderDashboardStats();
 }
 
 document.addEventListener('DOMContentLoaded', initApp);
