@@ -41,7 +41,7 @@ const motivationalQuotes = [
   'Hoy es el mañana que esperabas ayer.',
 ];
 
-let dailyQuoteText = getRandomQuote();
+let dailyQuoteText = '';
 
 class LogTracker {
   #dates = [];
@@ -615,7 +615,6 @@ class HabitService {
   constructor(repository, filterState) {
     this.#repository = repository;
     this.#filterState = filterState;
-    this.#filterState.subscribe(this.filteredHabits.bind(this));
   }
 
   createHabit(name, frequency) {
@@ -658,8 +657,33 @@ class HabitService {
   }
 
   #applyFilters(habits, filters) {
-  // Aquí iría la lógica para filtrar los hábitos según los criterios en filters
-    return habits;
+    return habits.filter((habit) => {
+      // Filtrar por frecuencia
+      if (filters.frequency !== 'all' && habit.frequency !== filters.frequency) {
+        return false;
+      }
+
+      // Filtrar por estado de racha
+      if (filters.streakStatus !== 'all') {
+        const streak = habit.calculateStreak();
+        if (filters.streakStatus === 'active' && streak === 0) return false;
+        if (filters.streakStatus === 'inactive' && streak > 0) return false;
+      }
+
+      // Filtrar por racha mínima
+      if (filters.minStreak > 0) {
+        const streak = habit.calculateStreak();
+        if (streak < filters.minStreak) return false;
+      }
+
+      // Filtrar por búsqueda de nombre
+      if (filters.search && filters.search.trim() !== '') {
+        const searchLower = filters.search.toLowerCase();
+        if (!habit.name.toLowerCase().includes(searchLower)) return false;
+      }
+
+      return true;
+    });
   }
 
   getHabitById(habitId) {
@@ -878,6 +902,56 @@ function renderHabits() {
   renderStreaks();
 }
 
+function getCheckInsByDayOfWeek() {
+  const habits = habitService.listHabits();
+  const daysOfWeek = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+  const allLogs = habits.flatMap((habit) => habit.getLogs());
+  // Lunes: 12, Martes: 10, Miércoles: 8, Jueves: 5, Viernes: 15, Sábado: 3, Domingo: 7
+  const checkInsByDay = daysOfWeek.reduce((acc, day) => {
+    acc[day] = allLogs.filter((log) => new Date(log).getDay() === daysOfWeek.indexOf(day)).length;
+    return acc;
+  }, {});
+  return checkInsByDay;
+}
+
+let checkInsByDayChart = null;
+
+function renderCheckInsByDayOfWeek() {
+  const checkInsByDay = getCheckInsByDayOfWeek();
+  const labels = Object.keys(checkInsByDay);
+  const data = Object.values(checkInsByDay);
+
+  const ctx = document.getElementById('checkInsByDayChart');
+  if (!ctx) return;
+
+  if (checkInsByDayChart) {
+    checkInsByDayChart.data.datasets[0].data = data;
+    checkInsByDayChart.update();
+    return;
+  }
+
+  checkInsByDayChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Check-ins',
+        data,
+        borderWidth: 1,
+      }]
+    },
+    options: {
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { stepSize: 1 }
+        }
+      }
+    }
+  });
+}
+
+
 function getDashboardStats() {
   const habits = habitService.listFilteredHabits();
 
@@ -899,11 +973,55 @@ function getDashboardStats() {
       totalHabits: acc.totalHabits + 1,
       totalCheckIns: acc.totalCheckIns + logs.length,
       totalStreak: acc.totalStreak + streak,
-      maxStreak: Math.max(acc.maxStreak, streak), // Aquí se compara el streak actual con el máximo registrado hasta ahora
+      maxStreak: Math.max(acc.maxStreak, streak),
       activeHabits: acc.activeHabits + (isActive ? 1 : 0),
-
     };
   }, initValue);
+}
+
+function renderDashboardStats() {
+  const stats = getDashboardStats();
+  const dashboardContainer = document.getElementById('dashboardStats');
+  
+  if (!dashboardContainer) return;
+
+  dashboardContainer.innerHTML = `
+    <div class="stat-card">
+      <div class="stat-icon">📊</div>
+      <div class="stat-content">
+        <div class="stat-value">${stats.totalHabits}</div>
+        <div class="stat-label">Hábitos</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">✅</div>
+      <div class="stat-content">
+        <div class="stat-value">${stats.totalCheckIns}</div>
+        <div class="stat-label">Check-ins</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">💪</div>
+      <div class="stat-content">
+        <div class="stat-value">${stats.totalStreak}</div>
+        <div class="stat-label">Racha Total</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🔥</div>
+      <div class="stat-content">
+        <div class="stat-value">${stats.maxStreak}</div>
+        <div class="stat-label">Racha Máx</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">⚡</div>
+      <div class="stat-content">
+        <div class="stat-value">${stats.activeHabits}</div>
+        <div class="stat-label">Activos</div>
+      </div>
+    </div>
+  `;
 }
 
 function getCurrentWeekDays() {
@@ -925,9 +1043,9 @@ function getCurrentMonthDays() {
   const today = new Date();
   const year = today.getFullYear();
   const month = today.getMonth();
-  const currentDay = today.getDate();
+  const lastDay = new Date(year, month + 1, 0).getDate();
 
-  for (let day = 1; day <= currentDay; day++) {
+  for (let day = 1; day <= lastDay; day++) {
     const date = new Date(year, month, day);
     dates.push(date.toISOString().split('T')[0]);
   }
@@ -946,12 +1064,16 @@ function attachCheckboxListeners() {
         this.classList.remove('checked');
         showMessage('Check-in removido', 'success');
         renderStreaks();
+        renderDashboardStats();
+        renderCheckInsByDayOfWeek();
       } else {
         const log = logHabit(habitId, date);
         if (log) {
           this.classList.add('checked');
           showMessage('Check-in registrado', 'success');
           renderStreaks();
+          renderDashboardStats();
+          renderCheckInsByDayOfWeek();
         }
       }
     });
@@ -1064,8 +1186,14 @@ function setupModalListeners() {
     e.preventDefault();  
     //Paso 3: Crea un objeto FormData a partir del formulario (e.target es el <form> que disparó el evento). FormData captura automáticamente todos los campos que tengan atributo name.   
     const form = new FormData(e.target);
-    const values = Object.fromEntries(form.entries());
-    console.log('Datos del formulario:', values);
+    const raw = Object.fromEntries(form.entries());
+    console.log('Datos del formulario:', raw);
+    const values = {
+      frequency: raw.filterFrequency || 'all',
+      streakStatus: raw.filterStreakStatus || 'all',
+      minStreak: parseInt(raw.filterMinStreak, 10) || 0,
+      search: raw.filterSearch || '',
+    };
     filterState.setFilters(values);
      closeModal('filterModal');
     });
@@ -1115,6 +1243,7 @@ function initApp() {
   const today = new Date().toISOString().split('T')[0];
   document.getElementById('checkInDate').value = today;
 
+  dailyQuoteText = getRandomQuote();
   updateDateTime();
   setupModalListeners();
 
@@ -1129,6 +1258,7 @@ function initApp() {
           showMessage(`Hábito "${habit.name}" creado exitosamente`, 'success');
           document.getElementById('habitName').value = '';
           renderHabits();
+          renderDashboardStats();
           closeModal('createHabitModal');
 
           const currentHabits = habitService.listHabits();
@@ -1154,6 +1284,7 @@ function initApp() {
       const habit = habitService.getHabitById(habitId);
       showMessage(`Check-in registrado para ${habit.name}`, 'success');
       renderHabits();
+      renderDashboardStats();
       closeModal('registerModal');
     }
   });
@@ -1161,6 +1292,7 @@ function initApp() {
   renderHabits();
   renderQuote();
   renderDashboardStats();
+  renderCheckInsByDayOfWeek();
 }
 
 document.addEventListener('DOMContentLoaded', initApp);
