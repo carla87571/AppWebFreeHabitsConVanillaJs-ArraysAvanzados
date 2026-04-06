@@ -908,7 +908,9 @@ function getCheckInsByDayOfWeek() {
   const allLogs = habits.flatMap((habit) => habit.getLogs());
   // Lunes: 12, Martes: 10, Miércoles: 8, Jueves: 5, Viernes: 15, Sábado: 3, Domingo: 7
   const checkInsByDay = daysOfWeek.reduce((acc, day) => {
-    acc[day] = allLogs.filter((log) => new Date(log).getDay() === daysOfWeek.indexOf(day)).length;
+    const dayIndex = daysOfWeek.indexOf(day);
+    const jsDay = (dayIndex + 1) % 7; // Lunes=1, Martes=2, ..., Sábado=6, Domingo=0
+    acc[day] = allLogs.filter((log) => new Date(log + 'T00:00:00').getDay() === jsDay).length;
     return acc;
   }, {});
   return checkInsByDay;
@@ -938,6 +940,15 @@ function renderCheckInsByDayOfWeek() {
         label: 'Check-ins',
         data,
         borderWidth: 1,
+        backgroundColor: [
+          'rgba(255, 99, 132, 0.7)',
+          'rgba(255, 159, 64, 0.7)',
+          'rgba(255, 205, 86, 0.7)',
+          'rgba(75, 192, 192, 0.7)',
+          'rgba(54, 162, 235, 0.7)',
+          'rgba(153, 102, 255, 0.7)',
+          'rgba(201, 203, 207, 0.7)',
+        ],
       }]
     },
     options: {

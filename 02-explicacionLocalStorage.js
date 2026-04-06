@@ -205,7 +205,7 @@ class InMemoryHabitRepository {
   delete(id) {
     const index = this.#habits.findIndex((h) => h.id === id);
     if (index !== -1) {
-      this.#habits.splice(index, 1);
+      this.#habits.splice(index, 1); // elimina el hábito del array
       this.#persist(); // ← guarda automáticamente
       return true;
     }
